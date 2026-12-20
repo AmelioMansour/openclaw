@@ -116,6 +116,7 @@ public actor GatewayNodeSession {
     private struct ServerEventSubscriber {
         let continuation: AsyncStream<EventFrame>.Continuation
         let matches: @Sendable (EventFrame) -> Bool
+        let signalsBufferGaps: Bool
         var droppedCount = 0
     }
 
@@ -795,8 +796,10 @@ public actor GatewayNodeSession {
         self.makeServerEventSubscription(bufferingNewest: bufferingNewest).events
     }
 
+    /// Snapshot consumers can opt into the same resync signal for local overflow as for wire gaps.
     public func makeServerEventSubscription(
         bufferingNewest: Int = 200,
+        signalsBufferGaps: Bool = false,
         matching: @escaping @Sendable (EventFrame) -> Bool = { _ in true }) -> GatewayServerEventSubscription
     {
         let id = UUID()
@@ -805,7 +808,8 @@ public actor GatewayNodeSession {
             bufferingPolicy: .bufferingNewest(bufferingNewest))
         self.serverEventSubscribers[id] = ServerEventSubscriber(
             continuation: continuation,
-            matches: matching)
+            matches: matching,
+            signalsBufferGaps: signalsBufferGaps)
         continuation.onTermination = { @Sendable _ in
             Task { await session.removeServerEventSubscriber(id) }
         }
@@ -1503,10 +1507,18 @@ extension GatewayNodeSession {
     private func broadcastServerEvent(_ evt: EventFrame) {
         for (id, subscriber) in self.serverEventSubscribers where subscriber.matches(evt) {
             switch subscriber.continuation.yield(evt) {
-            case .dropped:
-                if subscriber.droppedCount < Int.max {
-                    self.serverEventSubscribers[id]?.droppedCount += 1
+            case let .dropped(evicted):
+                var dropped = 1
+                if subscriber.signalsBufferGaps {
+                    // The marker can evict another event or replace a previous marker.
+                    dropped = evicted.event == "seqGap" ? 0 : 1
+                    let gap = EventFrame(type: "event", event: "seqGap", payload: nil, seq: nil, stateversion: nil)
+                    if case let .dropped(other) = subscriber.continuation.yield(gap), other.event != "seqGap" {
+                        dropped += 1
+                    }
                 }
+                guard dropped > 0 else { continue }
+                self.serverEventSubscribers[id]?.droppedCount += min(dropped, Int.max - subscriber.droppedCount)
                 if subscriber.droppedCount == 0 {
                     self.logger.warning(
                         "server event subscriber buffer overflow; further drops counted until termination")

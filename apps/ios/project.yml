@@ -80,13 +80,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: ESPProvision
-      - target: OpenClawShareExtension
-        embed: true
-      - target: OpenClawActivityWidget
-        embed: true
-      # A companion watch application belongs in the standard Watch bundle location.
-      # PlugIns is for extension products and breaks paired watch installation.
-      - target: OpenClawWatchApp
+      # Personal iPhone build: one app ID, without embedded extensions or a Watch companion.
       - package: OpenClawKit
       - package: OpenClawKit
         product: OpenClawChatUI
@@ -156,7 +150,7 @@ targets:
     info:
       path: Sources/Info.plist
       properties:
-        CFBundleDisplayName: OpenClaw
+        CFBundleDisplayName: My Sessions
         CFBundleIconName: "$(ASSETCATALOG_COMPILER_APPICON_NAME)"
         CFBundleURLTypes:
           - CFBundleURLName: ai.openclawfoundation.app
@@ -202,7 +196,7 @@ targets:
         PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
         NSRemindersFullAccessUsageDescription: OpenClaw uses your reminders to list, add, and complete tasks when you enable reminders access.
         NSSpeechRecognitionUsageDescription: OpenClaw uses on-device speech recognition for talk mode and voice wake.
-        NSSupportsLiveActivities: true
+        NSSupportsLiveActivities: false
         ITSAppUsesNonExemptEncryption: false
         UIAppFonts:
           - RedHatDisplay[wght].ttf

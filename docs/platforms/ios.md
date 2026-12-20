@@ -167,6 +167,8 @@ Tap the reaction pill to toggle yours, or choose **Add Reaction** from the long-
 
 The sidebar lists up to 15 recent top-level chats plus pinned chats. Recent transcripts stay readable offline.
 
+With a connected profile and multiple bots, choose **Show all** in the sidebar’s bot menu. **My sessions** lists active chats you own across bots, newest first. Each row names its bot. Browsing keeps your current chat open. Tap a row to open that conversation, or select one bot to restore its sidebar and **Main chat** shortcut.
+
 Choose **All Sessions…** for **Active**, **Snoozed**, **Automations**, or **Archived**. Automation-created sessions appear only under **Automations** and in search. To archive the open chat, choose **Chat actions** (•••) → **Archive**.
 
 Long-press a session for these actions:

@@ -1,0 +1,110 @@
+name: Personal iPhone build
+on:
+  push:
+    branches: [amelio/ios-personal-219454]
+permissions:
+  contents: read
+jobs:
+  iphone:
+    if: github.repository == 'AmelioMansour/openclaw' && github.actor == 'AmelioMansour'
+    runs-on: xcode-27
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check iPhone SDK and install pinned tools
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          tools="$RUNNER_TEMP/ios-tools/bin"
+          ./scripts/install-xcodegen.sh "$tools"
+          ./scripts/install-swift-tools.sh "$tools"
+          echo "$tools" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-env
+        with:
+          install-bun: "false"
+          cache-mode: "off"
+      - name: Generate project
+        run: pnpm ios:gen
+      - name: Build for a real iPhone without Apple credentials
+        run: |
+          set -euo pipefail
+          xcodebuild -project apps/ios/OpenClaw.xcodeproj -scheme OpenClaw \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/Personal" -jobs 3 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" CODE_SIGN_ENTITLEMENTS="" \
+            OPENCLAW_APP_BUNDLE_ID=io.github.ameliomansour.mysessions \
+            OPENCLAW_APP_GROUP_ID=group.io.github.ameliomansour.mysessions \
+            OPENCLAW_URL_SCHEME=mysessions-am \
+            COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf \
+            build > "$RUNNER_TEMP/compile.log" 2>&1 || {
+              grep -E -i 'error:|failed|fatal|warning:.*swiftlint' "$RUNNER_TEMP/compile.log" | cut -c1-500 | tail -70 || true
+              tail -25 "$RUNNER_TEMP/compile.log" | cut -c1-500
+              exit 1
+            }
+      - name: Check device bundle and encrypt for local signing
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          app=Personal/Build/Products/Release-iphoneos/OpenClaw.app
+          test -x "$app/OpenClaw"
+          xcrun lipo -verify_arch arm64 "$app/OpenClaw"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.github.ameliomansour.mysessions
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "My Sessions"
+          test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" = iPhoneOS
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/Watch"
+          test ! -e "$app/PlugIns"
+          mkdir Payload
+          ditto "$app" Payload/OpenClaw.app
+          /usr/bin/zip -qry MySessions.ipa Payload
+          unzip -tq MySessions.ipa
+          shasum -a 256 MySessions.ipa > SHA256SUMS
+          cat SHA256SUMS
+          cat > recipient.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEMTCCApmgAwIBAgIUEUY9GnIknQobtk1tuB6rrvu5naUwDQYJKoZIhvcNAQEL
+          BQAwKDEmMCQGA1UEAwwdVGVtcG9yYXJ5IGlPUyBidWlsZCByZWNpcGllbnQwHhcN
+          MjYxMjIwMTc1NTA0WhcNMjYxMjI0MTc1NTA0WjAoMSYwJAYDVQQDDB1UZW1wb3Jh
+          cnkgaU9TIGJ1aWxkIHJlY2lwaWVudDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAMYoCzWrps3iAumOw9G461WToAEBSDDaRlLUmX5+eRfBQDmFEZ19imB+
+          pifzyU7pSWe3100JNtBuTB4wu09a8JoEf27YqSpQ4EzTk7IA92uFdJqFYPDwemx4
+          9RNnbtWcCsCYova24JCBKwVb/sJRQVkZALuFXGDmK3BBcBF6fSZxOvrLi2Fb6DI1
+          ViY7xIZ/qRIG5MQpZYVu4+EScqSuCCTqcKs3wWWDJyzUvR5htb6COg6QIYMAwPa9
+          rMfJaxJpKEurP95yCrx0sLwf05CWAjZuPkkxPK2I20v9ARAWb9umzGOsAv1Cb3dL
+          4jM8wSgzDF/CNwaZtLxBG5ilQv6NztD2SYfThXj0k/Jkrb+0qFfwlWtUo+1A7/aa
+          cE+l9+6ivZNacZbvEptXDgVntqHkCD3SfEUZTPtFhQQq236bT6bVZ744VhPDjqxz
+          AtD5l1pvZA9eLsut4E/nEsn7Gdtybn+3BbKau4qQFOwXDLXZZUoJTX2U+gLcUcl9
+          U201Zk61lwIDAQABo1MwUTAdBgNVHQ4EFgQUPXn6+3dd2dwl1pSHfHGlo3RcT1Ew
+          HwYDVR0jBBgwFoAUPXn6+3dd2dwl1pSHfHGlo3RcT1EwDwYDVR0TAQH/BAUwAwEB
+          /zANBgkqhkiG9w0BAQsFAAOCAYEAQqFxGTh1BBDL1csxvEIeUIjrEvRF87+V9L2A
+          /kd8/+xkfyXd0hTuUvBu2jlpeaNWKQgBJjIM9dO/3GnjGCJqX6FJ+q/GGBDCPbTU
+          OX7Bvu5u7rN0rX0OFMyA8mNwEKT8k+sCu8ZgoMTmuDZxkZE5hf9j94Tqf2EtYO8o
+          oXiBlL5JjWNUjAVG4GKwUG8R8d0EVsxawL+NcLfOjdiEKqEFFrLlfEqNmbulyoNQ
+          tNMO7pkvRRK82IngJqUZNF/EM3WKy2XN7StYnav7Mn8p5N/L+/tUXoqGgfMOJumR
+          ToMAwOQg9PBwzyfHpeGbClqsQlacxF1szxX+1houmQIiu5SFbZ0DT1YhbwaCqLC+
+          5AUd085iduLRZrFVejoLHgSzHt6XUMGO+2mjdvAQzgpPt0V/iXzW8w29ZKeLNXyy
+          GsLWebTzxiIp1zSQEJAeJXAPF/rOXNHt1pk1I5ucp2BjnKKJOe0Nt7AV8yG9Q3CF
+          sirBJ1ux17dLtH+A1Z7bibCwNT2s
+          -----END CERTIFICATE-----
+          CERT
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -aes-256-cbc \
+            -in MySessions.ipa -outform DER -out MySessions.cms recipient.pem
+      - name: Save encrypted iPhone package only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: personal-iphone
+          path: |
+            ${{ runner.temp }}/MySessions.cms
+            ${{ runner.temp }}/SHA256SUMS
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
